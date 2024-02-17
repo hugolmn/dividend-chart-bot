@@ -175,7 +175,7 @@ def generate_tweet_ticker_details(info: dict, currency_symbol: str='$') -> list[
             details += [f"• EV/EBITDA: {ev_ebitda:.1f}, Price/Book: {pb_ratio:.1f}"]
 
         if (dividend_rate := info.get('dividendRate')) and (dividend_yield := info.get('dividendYield')):
-            details += [f"• Forward Dividend & Yield: {dividend_rate:.1f} ({dividend_yield:.1%})"]
+            details += [f"• Forward Dividend & Yield: {dividend_rate:.2f} ({dividend_yield:.1%})"]
 
     # ETF
     elif info['quoteType'] == "ETF":
