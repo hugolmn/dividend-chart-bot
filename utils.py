@@ -1,141 +1,9 @@
 import yfinance as yf
 import pandas as pd
 import numpy as np
-import altair as alt
 import seaborn as sns
 import datetime
-
-def streamlit_theme():
-    font = "Lato"
-    primary_color = "#FAFAFA"
-    font_color = "#FAFAFA"
-    grey_color = "#49494a"
-    label_color = "#787878"
-    base_size = 16
-    lg_font = base_size * 1.25
-    sm_font = base_size * 0.8
-    xl_font = base_size * 2
-
-    config = {
-        "config": {
-            "padding": 20,
-            "background": "#0e1117",
-        #     "arc": {"fill": primary_color},
-        #     "area": {"fill": primary_color},
-        #     "circle": {"fill": primary_color, "stroke": font_color, "strokeWidth": 0.5},
-            # "line": {"stroke": "primary_color"},
-        #     "path": {"stroke": primary_color},
-        #     "point": {"stroke": primary_color},
-        #     "rect": {"fill": primary_color},
-        #     "shape": {"stroke": primary_color},
-        #     "symbol": {"fill": primary_color},
-            "title": {
-                "font": font,
-                "fontSize": xl_font,
-                "color": font_color,
-            },
-            "axis": {
-                "titleFont": font,
-                "titleColor": font_color,
-                "titleFontSize": lg_font,
-                "labelFont": font,
-                "labelColor": label_color,
-                "labelFontSize": sm_font,
-                "gridColor": grey_color,
-                "domainColor": grey_color,
-                "tickColor": grey_color,
-            },
-            "axisX": {
-                "labelAngle": -90,
-                # "labelOffset": 8
-            },
-            "axisY": {
-                "orient": "right",
-                "titleX": -1200,
-                "titleY": -5,
-                "titleAngle": 0,
-                "titleAlign": "left",
-            },
-            "header": {
-                "labelFont": font,
-                "titleFont": font,
-                "labelFontSize": base_size,
-                "titleFontSize": base_size,
-            },
-            "legend": {
-                "titleFont": font,
-                "titleColor": label_color,
-                "titleFontSize": base_size,
-                "titleOrient": "left",
-                "labelFont": font,
-                "labelColor": label_color,
-                "labelFontSize": base_size,
-            },
-            "view": {
-                "strokeWidth": 0
-            },
-            "text": {
-                "color": font_color,
-                "align": "left",
-                "baseline": "middle",
-                "fontWeight": "bold",
-                "fontSize": lg_font,
-                "dx": 7
-            }
-            # "range": {
-            #     "category": ["#f63366", "#fffd80", "#0068c9", "#ff2b2b", "#09ab3b"],
-            #     "diverging": [
-            #         "#850018",
-            #         "#cd1549",
-            #         "#f6618d",
-            #         "#fbafc4",
-            #         "#f5f5f5",
-            #         "#93c5fe",
-            #         "#5091e6",
-            #         "#1d5ebd",
-            #         "#002f84",
-            #     ],
-            #     "heatmap": [
-            #         "#ffb5d4",
-            #         "#ff97b8",
-            #         "#ff7499",
-            #         "#fc4c78",
-            #         "#ec245f",
-            #         "#d2004b",
-            #         "#b10034",
-            #         "#91001f",
-            #         "#720008",
-            #     ],
-            #     "ramp": [
-            #         "#ffb5d4",
-            #         "#ff97b8",
-            #         "#ff7499",
-            #         "#fc4c78",
-            #         "#ec245f",
-            #         "#d2004b",
-            #         "#b10034",
-            #         "#91001f",
-            #         "#720008",
-            #     ],
-            #     "ordinal": [
-            #         "#ffb5d4",
-            #         "#ff97b8",
-            #         "#ff7499",
-            #         "#fc4c78",
-            #         "#ec245f",
-            #         "#d2004b",
-            #         "#b10034",
-            #         "#91001f",
-            #         "#720008",
-            #     ],
-            # },
-        }
-    }
-    return config
-
-alt.themes.register("test", streamlit_theme)
-alt.themes.enable("test")
-alt.data_transformers.disable_max_rows()
+import os
 
 def generate_tweet_ticker_details(info: dict, currency_symbol: str='$') -> list[str]:
     """
@@ -165,14 +33,17 @@ def generate_tweet_ticker_details(info: dict, currency_symbol: str='$') -> list[
         if market_cap := info.get('marketCap'):
             details += [f"• Market Cap: {currency_symbol}{market_cap/1e9:.1f}B"]
         
-        if (trailing_pe := info.get('trailingPE')) and (sector := info.get('sector') != 'Real Estate') :
-            if forward_pe := info.get('forwardPE'):
+        if (trailing_pe := info.get('trailingPE')) and trailing_pe > 0 and (sector := info.get('sector') != 'Real Estate') :
+            if (forward_pe := info.get('forwardPE')) and forward_pe > 0:
                 details += [f"• P/E (TTM) {trailing_pe:.1f}, P/E (FWD) {forward_pe:.1f}"]
             else:
                 details += [f"• P/E (TTM): {trailing_pe:.1f}"]
 
-        if (ev_ebitda := info.get('enterpriseToEbitda')) and (pb_ratio := info.get('priceToBook')): 
-            details += [f"• EV/EBITDA: {ev_ebitda:.1f}, Price/Book: {pb_ratio:.1f}"]
+        if ev_ebitda := info.get('enterpriseToEbitda'):
+            if (pb_ratio := info.get('priceToBook')) and pb_ratio > 0:
+                details += [f"• EV/EBITDA: {ev_ebitda:.1f}, Price/Book: {pb_ratio:.1f}"]
+            else:
+                details += [f"• EV/EBITDA: {ev_ebitda:.1f}"]
 
         if (dividend_rate := info.get('dividendRate')) and (dividend_yield := info.get('dividendYield')):
             # dividendYield is in percent since yfinance 0.2.58, not a fraction anymore
@@ -264,8 +135,13 @@ def process_dividend_history(history: pd.DataFrame) -> pd.DataFrame:
         dividends.SmoothedDividends * dividends.AnnualDividendCount
     )
 
+    if len(dividends) < 4:
+        raise ValueError('Not enough dividend history')
+
     # Get at least one full year
     dividends = dividends.loc[dividends.index > dividends.index[0] + datetime.timedelta(days=365)]
+    if len(dividends) == 0:
+        raise ValueError('Not enough dividend history')
 
     # Growth in dividends since beginning of timeframe
     dividends['DivGrowth'] = dividends['YearlyDividends'] / dividends['YearlyDividends'].iloc[0] - 1
@@ -273,228 +149,7 @@ def process_dividend_history(history: pd.DataFrame) -> pd.DataFrame:
     
     return dividends
 
-def generate_dividend_chart(ticker, period, currency_symbol='$'):
-    # Load historical data. Fetch one extra year as warmup:
-    # process_dividend_history drops the first year of dividends
-    # (to get a full year of distributions), so fetching exactly
-    # `period` would display one year less than requested
-    # (e.g. a 20y chart labelled 19y).
-    history = load_ticker_data(
-        ticker=ticker,
-        period=f"{int(period.split('y')[0]) + 1}y" if 'y' in period else period
-    )
-
-    dividends = process_dividend_history(history)
-
-    # Merge dividends with price history
-    df = pd.merge(
-        left=history.reset_index(),
-        right=dividends.drop(columns=['Dividends']),
-        on='Date',
-        how='left'
-    ).ffill(limit=300).fillna(0)
-
-    df['Drawdown'] = df.Close / df.Close.cummax() - 1
-
-    # Keep data from first dividend
-    index_first_dividend = df[df.YearlyDividends > 0].index[0]
-    df = df.loc[index_first_dividend:]
-
-    # Drop where dividends is null
-    df = df[df.YearlyDividends.notna()]
-    # Calculate dividend yield base on TTM distributions
-    df['DividendYield'] = df.YearlyDividends / df.Close
-
-    # Calculate quantiles of dividend yield
-    quantiles = df.DividendYield.quantile(q=np.arange(0, 1.1, .1))
-    yield_df = pd.DataFrame(df.YearlyDividends.to_numpy()[:, None] / quantiles.to_numpy(), index=df.Date)
-    yield_df.columns = [f"{decile * 10}%" for decile in yield_df.columns[::-1]]
-    yield_df = yield_df.reset_index()
-
-    # Set locale options
-    if currency_symbol in ['€', 'CHF']:
-        alt.renderers.set_embed_options(
-            formatLocale={ 
-                'currency': ['', f'\u00a0{currency_symbol}']
-            }
-        )
-    else:
-        alt.renderers.set_embed_options(
-            formatLocale={
-                'currency': [f'\u00a0{currency_symbol}', '']
-            }
-        )
-
-    # Create color palette and scale for legend
-    palette = sns.color_palette("vlag_r", len(quantiles)-1).as_hex()
-    scale = alt.Scale(domain=yield_df.columns[1:-1].tolist(), range=palette)
-
-
-    upside_downside = df.DividendYield.iloc[-1] / df.DividendYield.quantile(q=0.5)
-    if upside_downside > 1: 
-        upside_downside_str = f'{upside_downside - 1: .0%} upside to median yield (~{currency_symbol}{upside_downside * df.Close.iloc[-1]:.0f}).'
-    else:
-        upside_downside_str = f'{upside_downside - 1: .0%} downside to median yield (~{currency_symbol}{upside_downside * df.Close.iloc[-1]:.0f}).'
-
-    # Create layers for chart
-    def make_layer(yield_df, col1, col2):
-        return alt.Chart(yield_df.assign(color=col1)).mark_area().encode(
-            x=alt.X(
-                'Date:T',
-                title='',
-                axis=alt.Axis(format='%Y', tickCount='year')
-            ),
-        ).encode(
-            y=alt.Y(
-                f"{col1}:Q",
-                title=f'Price: {upside_downside_str}',
-                axis=alt.Axis(format='$.0f'),
-                scale=alt.Scale(zero=False, domain=[df.Close.min()*0.9, df.Close.max()*1.15], clamp=True),
-            ),
-            y2=alt.Y2(
-                f"{col2}:Q",
-            ),
-            color=alt.Color(
-                f"color:N",
-                title='Yield percentile',
-                scale=scale,
-                legend=alt.Legend(
-                    legendX=465,
-                    legendY=-25,
-                    orient='none',
-                    direction='horizontal',
-                )
-            ),
-            opacity=alt.value(0.75)
-        )
-
-    layers=[]
-    for col1, col2 in zip(yield_df.columns[1:-1], yield_df.columns[2:]):
-        layers.append(make_layer(yield_df, col1, col2))
-
-    price = alt.Chart(df).mark_line(color="white").encode(
-        x=alt.X(
-            'Date:T',
-            axis=alt.Axis(
-                format='%Y',
-                labels=False,
-                ticks=False,
-                domain=False,
-                tickCount='year'
-            ),
-        ),
-        y=alt.Y(
-            'Close:Q',
-            scale=alt.Scale(zero=False),
-        )
-    )
-    layers.append(price)
-
-    price_text = alt.Chart(df.tail(1)).mark_text().encode(
-        x=alt.X(
-            'Date:T',
-            title='',
-            axis=alt.Axis(format='%Y', labels=False, ticks=False, domain=False, tickCount='year'),
-        ),
-        y=alt.Y('Close:Q', scale=alt.Scale(zero=False)),
-        text=alt.Text('Close:Q', format='$.0f')
-    )
-    layers.append(price_text)
-
-    yield_chart = price.encode(
-        y=alt.Y(
-            'DividendYield:Q',
-            axis=alt.Axis(format='.1%',),
-            scale=alt.Scale(zero=False),
-            title=f'Dividend yield: higher than {df.DividendYield.rank(pct=True).iloc[-1]:.0%} of the period (median {df.DividendYield.quantile(q=0.5):.2%}).'
-        )
-    )
-    median_yield = price.mark_rule(
-        color='white',
-        strokeDash=[16, 16],
-        strokeWidth=.5
-        # opacity=.5,
-    ).encode(
-        x=alt.X(),
-        y='median(DividendYield):Q'
-    )
-     
-    yield_text = price_text.encode(
-        y=alt.Y('DividendYield:Q', scale=alt.Scale(zero=False)),
-        text=alt.Text('DividendYield:Q', format='.1%')
-    )
-
-    drawdown_chart = price.encode(
-        x=alt.X(
-            'Date:T',
-            title='',
-            axis=alt.Axis(
-                format='%Y',
-                labels=True,
-                tickCount='year'
-            ),
-        ),
-        y=alt.Y(
-            'Drawdown:Q',
-            axis=alt.Axis(
-                format='.0%',
-            ),
-            scale=alt.Scale(zero=False)
-        )
-    )
-    drawdown_text = price_text.encode(
-        y=alt.Y('Drawdown:Q', scale=alt.Scale(zero=False)),
-        text=alt.Text('Drawdown:Q', format='.0%')
-    )
-
-    percentile = int((1 - df.DividendYield.rank(pct=True).iloc[-1]) * 100)
-    def format_percentile(percentile):
-        if (4 <= percentile <= 20) or (percentile % 10 not in [1, 2, 3]):
-            return str(percentile) + 'th'
-        if percentile % 10 == 1:
-            return str(percentile) + 'st'
-        if percentile % 10 == 2:
-            return str(percentile) + 'nd'
-        if percentile % 10 == 3:
-            return str(percentile) + 'rd'
-            
-    percentile_string = format_percentile(percentile)
-
-    price_chart = alt.layer(*layers).properties(
-        width=1200,
-        height=400,
-        # title=f"""{ticker} {period} Chart • Price: ${
-        #             df.iloc[-1].Close:.2f} • Yield: {
-        #             df.iloc[-1].DividendYield:.2%} ({
-        #             percentile_string} percentile) • Drawdown: {
-        #                 df.Drawdown.iloc[-1]:.0%}""",
-    )
-    yield_chart = yield_chart.properties(
-        width=1200,
-        height=150
-    )
-    drawdown_chart = drawdown_chart.properties(
-        width=1200,
-        height=150
-    )
-
-    chart = alt.vconcat(
-        price_chart,
-        (yield_chart + yield_text + median_yield),
-        (drawdown_chart + drawdown_text),
-        spacing=0
-    )
-    chart = chart.properties(
-        title=f"""Ticker: {ticker}  •  Period: {df.Date.dt.year.max() - df.Date.dt.year.min() + 1}y"""
-    )
-    chart = chart.configure(
-        font='Lato'
-    )
-    
-    return chart
-
 # Mobile chart (portrait, made for the X app timeline)
-# The old Altair chart is still above, this one is not wired in main.py yet
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -524,7 +179,7 @@ def generate_mobile_chart(ticker: str, period: str, name: str = '', currency_sym
     -------
     - matplotlib figure, save it with fig.savefig('chart.png')
     """
-    # Same warmup as generate_dividend_chart, first year of dividends is dropped
+    # Fetch one extra year, the first year of dividends is dropped in process_dividend_history
     history = load_ticker_data(ticker=ticker, period=f"{int(period.split('y')[0]) + 1}y")
     dividends = process_dividend_history(history)
 
@@ -565,6 +220,11 @@ def generate_mobile_chart(ticker: str, period: str, name: str = '', currency_sym
     grid_color = "#49494a"
     palette = sns.color_palette("vlag_r", len(quantiles) - 1).as_hex()
 
+    # Lato is installed in the docker image, register it when running locally
+    import glob
+    from matplotlib import font_manager
+    for font_file in glob.glob(os.path.expanduser('~/.local/share/fonts/lato/*.ttf')):
+        font_manager.fontManager.addfont(font_file)
     plt.rcParams['font.family'] = 'Lato'
     fig = plt.figure(figsize=(10.8, 13.5), dpi=100)
     fig.patch.set_facecolor(background)
@@ -628,7 +288,7 @@ def generate_mobile_chart(ticker: str, period: str, name: str = '', currency_sym
     # Price chart with the yield percentile bands
     ax = fig.add_axes([.07, .36, .79, .32])
     style_ax(ax)
-    # All 10 bands, the old chart was missing the most expensive one
+    # All 10 yield percentile bands
     for i, (col1, col2) in enumerate(zip(bands.columns[:-1], bands.columns[1:])):
         ax.fill_between(bands.index, bands[col1], bands[col2],
                         color=palette[i], alpha=.85, lw=0, step='post')

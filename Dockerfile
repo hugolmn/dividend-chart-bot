@@ -1,4 +1,4 @@
-FROM python:3.9
+FROM python:3.12
 
 RUN apt-get -y update
 
@@ -19,8 +19,6 @@ RUN pip install -r requirements.txt
 COPY utils.py utils.py
 COPY main.py main.py
 
-# Copy credentials for gsheets
-COPY sheets-api-credentials.json sheets-api-credentials.json
 # Backup ticker list
 COPY ticker_list.csv ticker_list.csv
 
