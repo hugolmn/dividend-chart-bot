@@ -1,27 +1,53 @@
 import datetime
 import random
 import yfinance as yf
-import tweepy
+import subprocess
 import os
 import pandas as pd
 from utils import generate_mobile_chart, generate_tweet_ticker_details
+
+# Holdings change slowly, keep them locally and refresh once a week
+HOLDINGS_CACHE = os.path.join(os.path.dirname(__file__), 'holdings.csv')
+HOLDINGS_CACHE_DAYS = 7
+
+def load_cached_holdings() -> list:
+    # Cached holdings as (etf, ticker) pairs, empty when there is no cache
+    try:
+        holdings = pd.read_csv(HOLDINGS_CACHE)
+        return [(row.ETF, row.Ticker) for row in holdings.itertuples()
+                if isinstance(row.Ticker, str) and row.Ticker.strip().isalpha()]
+    except Exception:
+        return []
 
 def get_tickers() -> list:
     """
     Get the list of tickers to pick from.
 
     Tickers are the holdings of popular dividend ETFs, downloaded from the
-    issuers. ticker_list.csv is the backup when the downloads fail.
+    issuers and kept in holdings.csv for a week. ticker_list.csv is the
+    backup when the downloads fail and there is no cache.
 
     Returns:
     -------
     list of tickers, shuffled
     """
+    # Use the local copy when it is fresh enough
+    cached = load_cached_holdings()
+    if cached:
+        cache_age = datetime.datetime.now() - datetime.datetime.fromtimestamp(
+            os.path.getmtime(HOLDINGS_CACHE))
+        if cache_age < datetime.timedelta(days=HOLDINGS_CACHE_DAYS):
+            tickers = list(dict.fromkeys(ticker for etf, ticker in cached))
+            print(f'{len(tickers)} tickers from cached dividend ETF holdings')
+            random.shuffle(tickers)
+            return tickers
+
     # curl_cffi is needed, the issuer websites block plain requests
     from curl_cffi import requests
     import io
 
-    tickers = []
+    holdings = []
+    downloaded = []
 
     # SCHD, Schwab publishes a dated csv of the holdings
     for days_ago in range(8):
@@ -30,7 +56,9 @@ def get_tickers() -> list:
         try:
             response = requests.get(url, impersonate='chrome', timeout=30)
             if response.status_code == 200:
-                tickers += pd.read_csv(io.StringIO(response.text))['Symbol'].tolist()
+                symbols = pd.read_csv(io.StringIO(response.text))['Symbol'].tolist()
+                holdings += [('SCHD', symbol) for symbol in symbols]
+                downloaded.append('SCHD')
                 break
         except Exception as e:
             print(f'SCHD holdings: {e}')
@@ -42,15 +70,29 @@ def get_tickers() -> list:
         try:
             response = requests.get(url, impersonate='chrome', timeout=30)
             if response.status_code == 200:
-                holdings = pd.read_excel(io.BytesIO(response.content), skiprows=4)
-                tickers += holdings['Ticker'].tolist()
+                symbols = pd.read_excel(io.BytesIO(response.content), skiprows=4)['Ticker'].tolist()
+                holdings += [(etf.upper(), symbol) for symbol in symbols]
+                downloaded.append(etf.upper())
         except Exception as e:
             print(f'{etf.upper()} holdings: {e}')
 
     # Clean up, some holdings are cash or futures with no usable ticker
-    tickers = [ticker.strip() for ticker in tickers
-               if isinstance(ticker, str) and ticker.strip().isalpha()]
-    tickers = list(dict.fromkeys(tickers))
+    holdings = [(etf, ticker.strip()) for etf, ticker in holdings
+                if isinstance(ticker, str) and ticker.strip().isalpha()]
+    holdings = list(dict.fromkeys(holdings))
+
+    if len(downloaded) == 3 and holdings:
+        # Keep the holdings locally, write then replace so a failed
+        # download cannot leave a half-written cache behind
+        pd.DataFrame(holdings, columns=['ETF', 'Ticker']).to_csv(
+            HOLDINGS_CACHE + '.tmp', index=False)
+        os.replace(HOLDINGS_CACHE + '.tmp', HOLDINGS_CACHE)
+    elif cached:
+        # Incomplete download, the stale cache is better than a partial list
+        print('Using cached dividend ETF holdings')
+        holdings = cached
+
+    tickers = list(dict.fromkeys(ticker for etf, ticker in holdings))
 
     if len(tickers) == 0:
         print('Using ticker list')
@@ -60,7 +102,7 @@ def get_tickers() -> list:
     random.shuffle(tickers)
     return tickers
 
-def random_dividend_chart(api_v1: tweepy.API, api_v2: tweepy.Client, period: str, dry_run: bool = False):
+def random_dividend_chart(period: str, dry_run: bool = False):
     """
     Select a random ticker and publish dividend chart on twitter.
 
@@ -69,10 +111,6 @@ def random_dividend_chart(api_v1: tweepy.API, api_v2: tweepy.Client, period: str
 
     Parameters:
     ----------
-    api_v1: tweepy.API
-        API object to upload media
-    api_v2: tweepy.Client
-        API client to publish tweets
     period: str
         Time period for generated charts
     dry_run: bool
@@ -95,8 +133,8 @@ def random_dividend_chart(api_v1: tweepy.API, api_v2: tweepy.Client, period: str
                     elif currency == 'CHF':
                         currency_symbol = 'CHF'
                 details = generate_tweet_ticker_details(info, currency_symbol)
-                # Shorten the name for the chart title
-                name = info.get('shortName', '')
+                # displayName is the short clean name, e.g. QUALCOMM
+                name = info.get('displayName') or info.get('shortName', '')
                 for suffix in [' Company (The)', ', Inc.', ' Inc.', ' Corporation', ' SE']:
                     name = name.replace(suffix, '')
             except Exception as e:
@@ -123,40 +161,15 @@ def random_dividend_chart(api_v1: tweepy.API, api_v2: tweepy.Client, period: str
         print('Chart saved to chart.png, not published (dry run)')
         return
 
-    # Upload chart
-    media = api_v1.media_upload('chart.png')
-
-    # Tweet it
-    api_v2.create_tweet(
-        text='\n'.join(details),
-        media_ids=[media.media_id],
+    # Publish with the X API helper, the credential is in the secure vault
+    helper = os.path.expanduser('~/workspace/custom-connectors/custom.x/bin/x_api.py')
+    subprocess.run(
+        ['python3', helper, 'post', '--text', '\n'.join(details),
+         '--image', 'chart.png'],
+        check=True,
     )
 
 if __name__ == '__main__':
     # python main.py --dry-run generates a chart without publishing it
     import sys
-    if '--dry-run' in sys.argv:
-        random_dividend_chart(None, None, '20y', dry_run=True)
-        sys.exit()
-
-    auth = tweepy.OAuth1UserHandler(
-        consumer_key=os.environ['api_key'],
-        consumer_secret=os.environ['api_secret'],
-        access_token=os.environ['access_token'],
-        access_token_secret=os.environ['access_token_secret']
-    )
-    api_v1 = tweepy.API(auth, wait_on_rate_limit=True)
-
-    api_v2 = tweepy.Client(
-        consumer_key=os.environ['api_key'],
-        consumer_secret=os.environ['api_secret'],
-        access_token=os.environ['access_token'],
-        access_token_secret=os.environ['access_token_secret']
-    )
-
-    
-    # Post dividend chart for a random dividend achiever every 2 hours
-    # if (datetime.datetime.now().hour in range(6, 23, 1)):
-    random_dividend_chart(api_v1, api_v2, '20y')
-
-
+    random_dividend_chart('20y', dry_run='--dry-run' in sys.argv)
