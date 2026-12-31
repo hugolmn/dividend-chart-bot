@@ -1,0 +1,7 @@
+# Pinned for Python 3.14, the version selected on Streamlit Community Cloud.
+streamlit==1.69.0
+altair==6.4.0
+pandas==3.1.2
+numpy==2.6.0
+yfinance==1.9.0
+curl_cffi==0.18.0

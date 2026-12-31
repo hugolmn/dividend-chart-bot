@@ -7,3 +7,4 @@
 .venv/
 outputs/
 holdings.csv
+.streamlit/secrets.toml

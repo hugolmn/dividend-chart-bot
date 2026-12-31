@@ -1,6 +1,12 @@
-# Dividend Chart Bot
+# Dividend Chart
 
-I have built a [streamlit app](https://finance.streamlitapp.com/Dividends) with pretty nice looking charts. I wanted to create a Twitter bot that can generate and post them on-demand.
+Dividend yield in its own history: a [Streamlit app](https://dividend-chart.streamlit.app/)
+with interactive charts, and the [@DividendChart](https://x.com/DividendChart)
+bot posting one chart a day on X. Both share the same dividend math
+([`dividend_chart/data.py`](/dividend_chart/data.py)), so they always agree.
+
+- [`app/`](/app): the Streamlit app (`app/app.py` is the entrypoint).
+- [`main.py`](/main.py) + [`utils.py`](/utils.py): the bot.
 
 ## Architecture
 - Container:
@@ -22,8 +28,8 @@ I have built a [streamlit app](https://finance.streamlitapp.com/Dividends) with 
 
 ### Local development
 ```bash
-git clone https://github.com/hugolmn/dividend-chart-bot.git
-cd dividend-chart-bot
+git clone https://github.com/hugolmn/dividend-chart.git
+cd dividend-chart
 ```
 
 ### Building image using Google Cloud Build

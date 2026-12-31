@@ -1,9 +1,17 @@
-import yfinance as yf
-import pandas as pd
-import numpy as np
-import seaborn as sns
-import datetime
 import os
+
+import yfinance as yf
+
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.patheffects as path_effects
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch, Polygon
+from matplotlib.ticker import FuncFormatter
+import numpy as np
+import pandas as pd
+
+from dividend_chart.data import PALETTE, load_ticker_data, process_dividend_history
 
 def generate_tweet_ticker_details(info: dict, currency_symbol: str='$') -> list[str]:
     """
@@ -75,91 +83,6 @@ def generate_tweet_ticker_details(info: dict, currency_symbol: str='$') -> list[
         ]
 
     return details
-
-def load_ticker_data(ticker: str, period: str) -> pd.DataFrame:
-    """
-    Returns stock history from a ticker and a period.
-
-    Parameters:
-    ----------
-    - ticker: str
-        Ticker from yahoo finance
-    - period: str
-        Period to collect data from (ytd, 1wk, 1m, 6m, 1y, 10y, ..., max)
-
-    Returns:
-    -------
-    - pd.DataFrame containing stock historical data
-    """
-    return yf.Ticker(ticker).history(
-        period=period,
-        auto_adjust=False
-    )
-
-def process_dividend_history(history: pd.DataFrame) -> pd.DataFrame:
-    # Get df with dividend distributions
-    dividends = history.loc[history.Dividends > 0, 'Dividends'].to_frame()
-
-    # Keep one distribution per month
-    dividends['Month'] = dividends.index.to_period('1M')
-    dividends = (dividends
-        .reset_index()
-        .groupby('Month', as_index=False)
-        .first()
-        .set_index('Date')
-        .drop(columns=['Month'])
-    )
-
-    # Count distributions per year
-    yearly_distributions = dividends.groupby(dividends.index.year).Dividends.count()
-    # First and current year do not have all distributions, use next and previous year's numbers
-    yearly_distributions.iloc[0] = yearly_distributions.iloc[1]
-    yearly_distributions.iloc[-1] = yearly_distributions.iloc[-2]
-    # Map values
-    dividends['AnnualDividendCount'] = dividends.index.year.map(yearly_distributions)
-    dividends['AnnualDividendCount'] = pd.cut(
-        dividends.AnnualDividendCount,
-        bins=[-np.inf, 0, 1, 2, 3, 4, 8, 12],
-        labels=[0, 1, 2, 4, 4, 4, 12],
-        ordered=False,
-    ).astype(int)
-
-    dividends['SmoothedDividends'] = (dividends
-        .Dividends
-        .rolling(5, center=True)
-        .median()
-    )
-    # ).bfill().ffill()
-    dividends['SmoothedDividends'] = dividends.SmoothedDividends.combine_first(dividends.Dividends)
-    # dividends['YearlyDividends'] = dividends.SmoothedDividends * dividends.AnnualDividendCount
-
-    dividends['YearlyDividends']= np.where(
-        dividends.AnnualDividendCount <= 3, 
-        dividends.index.year.map(dividends.groupby(dividends.index.year).Dividends.sum()),
-        dividends.SmoothedDividends * dividends.AnnualDividendCount
-    )
-
-    if len(dividends) < 4:
-        raise ValueError('Not enough dividend history')
-
-    # Get at least one full year
-    dividends = dividends.loc[dividends.index > dividends.index[0] + datetime.timedelta(days=365)]
-    if len(dividends) == 0:
-        raise ValueError('Not enough dividend history')
-
-    # Growth in dividends since beginning of timeframe
-    dividends['DivGrowth'] = dividends['YearlyDividends'] / dividends['YearlyDividends'].iloc[0] - 1
-    dividends = dividends.reset_index()
-    
-    return dividends
-
-# Mobile chart (portrait, made for the X app timeline)
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-import matplotlib.patheffects as path_effects
-from matplotlib.patches import FancyBboxPatch, Polygon
-from matplotlib.ticker import FuncFormatter
 
 def generate_mobile_chart(ticker: str, period: str, name: str = '', currency_symbol: str = '$'):
     """
@@ -269,7 +192,7 @@ def generate_mobile_chart(ticker: str, period: str, name: str = '', currency_sym
     dim_color = '#565d66'
     blue_tint = '#8fb6dd'
     red_tint = '#e08a8a'
-    palette = sns.color_palette('vlag_r', len(quantiles) - 1).as_hex()
+    palette = PALETTE
     left, right = .064, .936
     panel_width = .775
 
