@@ -18,10 +18,10 @@ st.set_page_config(
 )
 load_css()
 
-PERIODS = ['5y', '10y', '15y', '20y', 'max']
+PERIODS = ['5y', '10y', '15y', '20y', '25y', 'max']
 
 def initial_value(name, default, options=None):
-    # Deep links from X and the newsletter: ?ticker=KO&period=20y
+    # Deep links from X and the newsletter: ?ticker=KO&period=25y
     value = st.query_params.get(name, default)
     if options and value not in options:
         return default
@@ -53,9 +53,9 @@ def chart_section():
     period = col2.segmented_control(
         "Period",
         options=PERIODS,
-        default=initial_value('period', '20y', PERIODS),
+        default=initial_value('period', '25y', PERIODS),
         label_visibility="collapsed",
-    ) or '20y'
+    ) or '25y'
 
     if not ticker:
         st.info("Enter a ticker to see its dividend chart.")

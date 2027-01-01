@@ -24,3 +24,17 @@ def test_not_enough_history():
     except (ValueError, IndexError):
         return
     raise AssertionError("expected an error for short history")
+
+
+def test_special_dividend_capped():
+    h = history()
+    h.loc[h.index[-63], "Dividends"] = 30.0  # special, then reverts
+    d = process_dividend_history(h)
+    assert abs(d.YearlyDividends.iloc[-1] - 2.0) < 0.6
+
+
+def test_level_shift_kept():
+    h = history()
+    h.loc[h.index[::63][-8:-4], "Dividends"] = 2.0  # stays high afterwards
+    d = process_dividend_history(h)
+    assert d.YearlyDividends.max() > 6.0

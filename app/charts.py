@@ -10,7 +10,7 @@ import yfinance as yf
 
 # The shared core lives at the repo root, one level above the app
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from dividend_chart.data import PALETTE, load_ticker_data, process_dividend_history
+from dividend_chart.data import PALETTE, load_ticker_data, process_dividend_history, yield_history
 
 BLUE = "#3B97F3"
 ORANGE = "#F27716"
@@ -211,43 +211,13 @@ def generate_dividend_chart(ticker, period, currency_symbol='$'):
     if history.empty:
         raise ValueError(f'No data for ticker {ticker}')
 
-    dividends = process_dividend_history(history)
-
-    # Merge dividends with price history
-    df = pd.merge(
-        left=history.reset_index(),
-        right=dividends.drop(columns=['Dividends']),
-        on='Date',
-        how='left'
-    ).ffill(limit=300).fillna(0)
-
+    # Shared preparation: current dividend era only, token-dividend
+    # initiation years dropped, same as the X chart (25y linear
+    # standard since January 2027, period still selectable here)
+    df = yield_history(history)
     df['Drawdown'] = df.Close / df.Close.cummax() - 1
-
-    # Keep data from first dividend
-    index_first_dividend = df[df.YearlyDividends > 0].index[0]
-    df = df.loc[index_first_dividend:]
-
-    # Drop where dividends is null
-    df = df[df.YearlyDividends.notna()].copy()
-    # Calculate dividend yield based on TTM distributions
-    df['DividendYield'] = df.YearlyDividends / df.Close
     # Yield percentile of each day within the period, for tooltips
     df['YieldPercentile'] = df.DividendYield.rank(pct=True) * 100
-
-    # Ignore token-dividend initiation years: a near-zero yield at the
-    # start (UnitedHealth paid 3 cents a year until 2010) makes the
-    # lowest-yield bound explode and squeezes every band. Drop the
-    # leading stretch paying under 5% of today's yearly dividend, at
-    # most 5 years of it, and always keep at least 10.
-    below_token_yield = df.YearlyDividends < .05 * df.YearlyDividends.iloc[-1]
-    if below_token_yield.iloc[0] and not below_token_yield.all():
-        first_real_dividend = below_token_yield.values.argmin()
-        trimmed_years = (df.Date.iloc[first_real_dividend] - df.Date.min()).days / 365
-        if trimmed_years > 5:
-            first_real_dividend = (df.Date >= df.Date.min() + pd.Timedelta(days=5 * 365)).values.argmax()
-        remaining_years = (df.Date.max() - df.Date.iloc[first_real_dividend]).days / 365
-        if remaining_years >= 10:
-            df = df.iloc[first_real_dividend:]
 
     # Calculate quantiles of dividend yield
     quantiles = df.DividendYield.quantile(q=np.arange(0, 1.1, .1))
